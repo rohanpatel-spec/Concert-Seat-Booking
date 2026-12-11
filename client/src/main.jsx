@@ -12,6 +12,9 @@ function App() {
   const [formUsername, setFormUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [bidError, setBidError] = useState('')
+  const [bidAmount, setBidAmount] = useState('')
+  const [auction, setAuction] = useState(null)
   const [connected, setConnected] = useState(socket.connected)
 
   useEffect(() => {
@@ -21,10 +24,12 @@ function App() {
       setConnected(false)
       setError(connectError.message)
     }
+    const onAuctionState = (nextAuction) => setAuction(nextAuction)
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('connect_error', onConnectError)
+    socket.on('auctionState', onAuctionState)
 
     const token = sessionStorage.getItem('token')
     if (token && username) {
@@ -36,6 +41,7 @@ function App() {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('connect_error', onConnectError)
+      socket.off('auctionState', onAuctionState)
     }
   }, [username])
 
@@ -66,6 +72,19 @@ function App() {
     sessionStorage.clear()
     setUsername('')
     setConnected(false)
+    setAuction(null)
+    setBidAmount('')
+    setBidError('')
+  }
+
+  function submitBid(event) {
+    event.preventDefault()
+    setBidError('')
+    const amount = Number(bidAmount)
+    socket.emit('bid', { amount }, (response) => {
+      if (!response?.ok) setBidError(response?.error || 'Bid was rejected')
+      else setBidAmount('')
+    })
   }
 
   if (!username) {
@@ -94,6 +113,26 @@ function App() {
         {connected ? 'Connected' : 'Disconnected'}
       </p>
       {error && <p className="error">{error}</p>}
+      {auction && (
+        <section className="auction-card">
+          <h2>{auction.title}</h2>
+          <p>Highest bid: <strong>${auction.highestBid}</strong></p>
+          <p>Highest bidder: <strong>{auction.highestBidder || 'No bids yet'}</strong></p>
+          <form onSubmit={submitBid}>
+            <input
+              type="number"
+              min={auction.highestBid + 1}
+              step="1"
+              value={bidAmount}
+              onChange={(event) => setBidAmount(event.target.value)}
+              placeholder={`Bid more than $${auction.highestBid}`}
+              disabled={!connected}
+            />
+            <button type="submit" disabled={!connected}>Place bid</button>
+          </form>
+          {bidError && <p className="error">{bidError}</p>}
+        </section>
+      )}
       <button onClick={logout}>Log out</button>
     </main>
   )

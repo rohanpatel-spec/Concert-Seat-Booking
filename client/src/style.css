@@ -7,6 +7,10 @@ input, button { box-sizing: border-box; padding: 0.7rem 0.8rem; border: 1px soli
 button { cursor: pointer; background: #172033; color: white; border: 0; }
 .link-button { margin-top: 0.75rem; background: transparent; color: #315fc4; }
 .error { color: #c0392b; }
+.auction-card { margin: 2rem 0; padding: 1.25rem; border: 1px solid #e2e6ef; border-radius: 12px; }
+.auction-card h2 { margin-top: 0; }
+.auction-card form { margin-bottom: 0; }
+button:disabled, input:disabled { cursor: not-allowed; opacity: 0.6; }
 .connected, .disconnected { font-weight: 700; }
 .connected { color: #18864b; }
 .disconnected { color: #c0392b; }

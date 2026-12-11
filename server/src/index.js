@@ -15,6 +15,14 @@ const io = new Server(httpServer, {
   cors: { origin: 'http://localhost:5173' },
 })
 const users = new Map()
+const auction = {
+  title: 'Vintage Camera',
+  startingPrice: 100,
+  highestBid: 100,
+  highestBidder: null,
+  bidSequence: 0,
+  lastBid: null,
+}
 
 app.use(cors({ origin: 'http://localhost:5173' }))
 app.use(express.json())
@@ -73,6 +81,27 @@ io.use((socket, next) => {
 
 io.on('connection', (socket) => {
   console.log(`Client connected: ${socket.data.username} (${socket.id})`)
+  socket.emit('auctionState', auction)
+
+  socket.on('bid', (payload, acknowledge) => {
+    const amount = payload?.amount
+    if (!Number.isInteger(amount) || amount <= auction.highestBid) {
+      acknowledge?.({ ok: false, error: `Bid must be a whole number higher than ${auction.highestBid}` })
+      return
+    }
+
+    auction.highestBid = amount
+    auction.highestBidder = socket.data.username
+    auction.bidSequence += 1
+    auction.lastBid = {
+      sequence: auction.bidSequence,
+      timestamp: Date.now(),
+    }
+
+    io.emit('auctionState', auction)
+    acknowledge?.({ ok: true, state: auction })
+  })
+
   socket.on('disconnect', () => console.log(`Client disconnected: ${socket.id}`))
 })
 
