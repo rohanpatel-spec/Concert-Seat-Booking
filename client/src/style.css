@@ -10,6 +10,10 @@ button { cursor: pointer; background: #172033; color: white; border: 0; }
 .auction-card { margin: 2rem 0; padding: 1.25rem; border: 1px solid #e2e6ef; border-radius: 12px; }
 .auction-card h2 { margin-top: 0; }
 .auction-card form { margin-bottom: 0; }
+.auction-list { display: grid; gap: 0.75rem; }
+.auction-list-item { display: grid; gap: 0.25rem; text-align: left; background: #f4f6fb; color: #172033; border: 1px solid #ccd2df; }
+.auction-list-item.selected { border-color: #315fc4; box-shadow: 0 0 0 2px #315fc433; }
+.notice { color: #657087; }
 .countdown { font-size: 1.25rem; font-weight: 700; color: #315fc4; }
 .ended, .winner { font-weight: 700; color: #8e44ad; }
 .history { margin-top: 1.5rem; text-align: left; }

@@ -3,8 +3,9 @@ import { io } from 'socket.io-client'
 const serverUrl = process.env.SERVER_URL || 'http://localhost:3001'
 const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`
 const users = [
-  { username: `bid_test_a_${suffix}`, password: 'testpass123' },
-  { username: `bid_test_b_${suffix}`, password: 'testpass123' },
+  { username: `auctioneer_${suffix}`, password: 'testpass123', role: 'auctioneer' },
+  { username: `bid_test_a_${suffix}`, password: 'testpass123', role: 'bidder' },
+  { username: `bid_test_b_${suffix}`, password: 'testpass123', role: 'bidder' },
 ]
 
 async function signUp(user) {
@@ -20,11 +21,15 @@ async function signUp(user) {
 
 function connect(token) {
   const socket = io(serverUrl, { auth: { token } })
-  const state = new Promise((resolve, reject) => {
-    socket.once('auctionState', resolve)
+  const list = new Promise((resolve, reject) => {
+    socket.once('auctionList', resolve)
     socket.once('connect_error', reject)
   })
-  return { socket, state }
+  return { socket, list }
+}
+
+function emitWithAck(socket, event, payload) {
+  return new Promise((resolve) => socket.emit(event, payload, resolve))
 }
 
 function sendBid(socket, amount) {
@@ -34,13 +39,35 @@ function sendBid(socket, amount) {
 let sockets = []
 
 try {
-  const [firstUser, secondUser] = await Promise.all(users.map(signUp))
+  const signedUpUsers = []
+  for (const user of users) signedUpUsers.push(await signUp(user))
+  const [auctioneerUser, firstUser, secondUser] = signedUpUsers
+  const auctioneer = connect(auctioneerUser.token)
   const first = connect(firstUser.token)
   const second = connect(secondUser.token)
-  sockets = [first.socket, second.socket]
+  sockets = [auctioneer.socket, first.socket, second.socket]
 
-  const [firstState, secondState] = await Promise.all([first.state, second.state])
-  const highestBid = Math.max(firstState.highestBid, secondState.highestBid)
+  await Promise.all([auctioneer.list, first.list, second.list])
+  const created = await emitWithAck(auctioneer.socket, 'createAuction', {
+    title: `Concurrency test ${suffix}`,
+    startingPrice: 100,
+    durationMinutes: 2,
+  })
+  if (!created.ok) throw new Error(`Auction creation failed: ${created.error}`)
+
+  const firstStatePromise = new Promise((resolve) => first.socket.once('auctionState', resolve))
+  const secondStatePromise = new Promise((resolve) => second.socket.once('auctionState', resolve))
+  const firstJoin = emitWithAck(first.socket, 'joinAuction', created.auction.id)
+  const secondJoin = emitWithAck(second.socket, 'joinAuction', created.auction.id)
+  const [firstJoinResponse, secondJoinResponse, firstState, secondState] = await Promise.all([
+    firstJoin,
+    secondJoin,
+    firstStatePromise,
+    secondStatePromise,
+  ])
+  if (!firstJoinResponse.ok || !secondJoinResponse.ok) throw new Error('Could not join created auction')
+
+  const highestBid = Math.max(firstState.currentBid, secondState.currentBid)
   const amount = highestBid + 100
 
   // Emit both bids before awaiting either acknowledgement.
