@@ -1,0 +1,7 @@
+:root { font-family: Arial, sans-serif; color: #172033; background: #f4f6fb; }
+body { margin: 0; }
+main { max-width: 720px; margin: 15vh auto; padding: 3rem; text-align: center; background: white; border-radius: 16px; box-shadow: 0 12px 30px #17203318; }
+h1 { margin-top: 0; }
+.connected, .disconnected { font-weight: 700; }
+.connected { color: #18864b; }
+.disconnected { color: #c0392b; }
