@@ -27,6 +27,10 @@ function App() {
   const [remainingMs, setRemainingMs] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [connected, setConnected] = useState(socket.connected)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [isSelecting, setIsSelecting] = useState(false)
+  const [isBidding, setIsBidding] = useState(false)
 
   useEffect(() => {
     const onConnect = () => setConnected(true)
@@ -80,6 +84,7 @@ function App() {
   async function submit(event) {
     event.preventDefault()
     setError('')
+    setIsSubmitting(true)
     try {
       const response = await fetch(`${API_URL}/${mode === 'signup' ? 'signup' : 'login'}`, {
         method: 'POST',
@@ -98,6 +103,8 @@ function App() {
       setPassword('')
     } catch (submitError) {
       setError(submitError.message)
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -118,25 +125,30 @@ function App() {
   function submitBid(event) {
     event.preventDefault()
     setBidError('')
+    setIsBidding(true)
     const amount = Number(bidAmount)
     socket.emit('bid', { amount }, (response) => {
       if (!response?.ok) setBidError(response?.error || 'Bid was rejected')
       else setBidAmount('')
+      setIsBidding(false)
     })
   }
 
   function selectAuction(id) {
     setAuctionError('')
     setBidError('')
+    setIsSelecting(true)
     setSelectedAuctionId(id)
     socket.emit('joinAuction', id, (response) => {
       if (!response?.ok) setAuctionError(response?.error || 'Could not select auction')
+      setIsSelecting(false)
     })
   }
 
   function createAuction(event) {
     event.preventDefault()
     setAuctionError('')
+    setIsCreating(true)
     socket.emit('createAuction', {
       title: auctionTitle,
       startingPrice: Number(startingPrice),
@@ -144,12 +156,14 @@ function App() {
     }, (response) => {
       if (!response?.ok) {
         setAuctionError(response?.error || 'Could not create auction')
+        setIsCreating(false)
         return
       }
       setAuctionTitle('')
       setStartingPrice('')
       setDurationMinutes('')
       selectAuction(response.auction.id)
+      setIsCreating(false)
     })
   }
 
@@ -175,50 +189,66 @@ function App() {
 
   if (!username) {
     return (
-      <main>
-        <h1>Live Auction</h1>
-        <h2>{mode === 'signup' ? 'Create account' : 'Log in'}</h2>
-        <form onSubmit={submit}>
-          <input value={formUsername} onChange={(event) => setFormUsername(event.target.value)} placeholder="Username" autoComplete="username" />
-          <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" placeholder="Password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
-          {mode === 'signup' && (
-            <select value={formRole} onChange={(event) => setFormRole(event.target.value)}>
-              <option value="bidder">Bidder</option>
-              <option value="auctioneer">Auctioneer</option>
-            </select>
-          )}
-          <button type="submit">{mode === 'signup' ? 'Sign up' : 'Log in'}</button>
-        </form>
-        {error && <p className="error">{error}</p>}
-        <button className="link-button" onClick={() => { setMode(mode === 'signup' ? 'login' : 'signup'); setError('') }}>
-          {mode === 'signup' ? 'Already have an account? Log in' : 'Need an account? Sign up'}
-        </button>
+      <main className="auth-shell">
+        <section className="auth-card" aria-labelledby="auth-title">
+          <div className="brand-mark">LA</div>
+          <p className="eyebrow">Real-time marketplace</p>
+          <h1 id="auth-title">Live Auction</h1>
+          <p className="muted">{mode === 'signup' ? 'Create your account to join the room.' : 'Sign in to follow live auctions.'}</p>
+          <form onSubmit={submit}>
+            <label htmlFor="auth-username">Username</label>
+            <input id="auth-username" value={formUsername} onChange={(event) => setFormUsername(event.target.value)} placeholder="Enter your username" autoComplete="username" />
+            <label htmlFor="auth-password">Password</label>
+            <input id="auth-password" value={password} onChange={(event) => setPassword(event.target.value)} type="password" placeholder="At least 6 characters" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+            {mode === 'signup' && (
+              <>
+                <label htmlFor="auth-role">Account role</label>
+                <select id="auth-role" value={formRole} onChange={(event) => setFormRole(event.target.value)}>
+                  <option value="bidder">Bidder</option>
+                  <option value="auctioneer">Auctioneer</option>
+                </select>
+              </>
+            )}
+            <button className="primary-button" type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Please wait…' : mode === 'signup' ? 'Create account' : 'Log in'}
+            </button>
+          </form>
+          {error && <p className="feedback error" role="alert">{error}</p>}
+          <button className="link-button" onClick={() => { setMode(mode === 'signup' ? 'login' : 'signup'); setError('') }}>
+            {mode === 'signup' ? 'Already have an account? Log in' : 'Need an account? Sign up'}
+          </button>
+        </section>
       </main>
     )
   }
 
   return (
-    <main>
-      <h1>Live Auction</h1>
-      <p>Signed in as <strong>{username}</strong></p>
-      <p>Role: <strong>{role}</strong></p>
-      <p className={connected ? 'connected' : 'disconnected'}>
-        {connected ? 'Connected' : 'Disconnected'}
-      </p>
-      {error && <p className="error">{error}</p>}
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="app-brand"><span className="brand-mark small">LA</span><span>Live Auction</span></div>
+        <div className="header-actions">
+          <div className="user-summary"><strong>{username}</strong><span className="role-chip">{role}</span></div>
+          <span className={connected ? 'status connected' : 'status disconnected'}><span className="status-dot" />{connected ? 'Connected' : 'Disconnected'}</span>
+          <button className="secondary-button compact" onClick={logout}>Logout</button>
+        </div>
+      </header>
+      {error && <p className="feedback error" role="alert">{error}</p>}
       {role === 'auctioneer' && (
-        <section className="auction-card">
+        <section className="auction-card create-panel">
           <h2>Create auction</h2>
           <form onSubmit={createAuction}>
-            <input value={auctionTitle} onChange={(event) => setAuctionTitle(event.target.value)} placeholder="Item title" />
-            <input type="number" min="1" step="1" value={startingPrice} onChange={(event) => setStartingPrice(event.target.value)} placeholder="Starting price" />
-            <input type="number" min="1" step="1" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} placeholder="Duration in minutes" />
-            <button type="submit" disabled={!connected}>Create auction</button>
+            <label htmlFor="auction-title">Item title</label>
+            <input id="auction-title" value={auctionTitle} onChange={(event) => setAuctionTitle(event.target.value)} placeholder="Item title" />
+            <label htmlFor="starting-price">Starting price</label>
+            <input id="starting-price" type="number" min="1" step="1" value={startingPrice} onChange={(event) => setStartingPrice(event.target.value)} placeholder="Starting price" />
+            <label htmlFor="duration-minutes">Duration in minutes</label>
+            <input id="duration-minutes" type="number" min="1" step="1" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} placeholder="Duration in minutes" />
+            <button className="primary-button" type="submit" disabled={!connected || isCreating}>{isCreating ? 'Creating…' : 'Create auction'}</button>
           </form>
         </section>
       )}
-      {auctionError && <p className="error">{auctionError}</p>}
-      <section className="auction-card">
+      {auctionError && <p className="feedback error" role="alert">{auctionError}</p>}
+      <section className="auction-card auction-list-panel">
         <h2>Auctions</h2>
         {auctions.length === 0 ? <p>No auctions yet</p> : (
           <div className="auction-list">
@@ -228,30 +258,37 @@ function App() {
                 key={item.id}
                 onClick={() => selectAuction(item.id)}
               >
-                <strong>{item.title}</strong>
-                <span>Highest bid: ${item.currentBid}</span>
-                <span>{item.ended ? 'Ended' : `Time left: ${formatCountdown(timeLeft(item.endsAt))}`}</span>
+                <span className="auction-item-top"><strong>{item.title}</strong><span className={item.ended ? 'badge ended-badge' : 'badge live-badge'}>{item.ended ? 'ENDED' : 'LIVE'}</span></span>
+                <span className="auction-item-bid">${item.currentBid}</span>
+                <span className="auction-item-label">Highest bid</span>
+                <span className={!item.ended && timeLeft(item.endsAt) <= 10000 ? 'auction-item-time urgent-text' : 'auction-item-time'}>{item.ended ? 'Auction ended' : `${formatCountdown(timeLeft(item.endsAt))} left`}</span>
               </button>
             ))}
           </div>
         )}
       </section>
       {auction && (
-        <section className="auction-card">
+        <section className="auction-card detail-panel">
           <h2>{auction.title}</h2>
-          <p className={auction.ended ? 'ended' : 'countdown'}>
+          <p className={auction.ended ? 'ended' : timeLeft(auction.endsAt) <= 10000 ? 'countdown urgent-text' : 'countdown'}>
             {auction.ended ? 'Auction ended' : `Time left: ${formatCountdown(timeLeft(auction.endsAt))}`}
           </p>
-          <p>Starting price: <strong>${auction.startingPrice}</strong></p>
-          <p>Highest bid: <strong>${auction.currentBid}</strong></p>
-          <p>Highest bidder: <strong>{auction.highestBidder || 'No bids yet'}</strong></p>
+          <div className="progress-track" aria-label="Time remaining"><span className={timeLeft(auction.endsAt) <= 10000 ? 'progress-fill urgent' : 'progress-fill'} style={{ width: `${auction.ended ? 0 : Math.min(100, (timeLeft(auction.endsAt) / (auction.durationMinutes * 60000)) * 100)}%` }} /></div>
+          <div key={auction.currentBid} className="bid-hero">
+            <span>Current highest bid</span>
+            <strong>${auction.currentBid}</strong>
+            <span>{auction.highestBidder ? `Leading: ${auction.highestBidder}` : `Starting price: $${auction.startingPrice}`}</span>
+          </div>
+          {role === 'bidder' && auction.history.some((bid) => bid.username === username) && <p className="bidder-status">{auction.highestBidder === username ? "You're leading" : "You've been outbid"}</p>}
           {auction.ended && (
-            <p className="winner">
-              Winner: <strong>{auction.highestBidder || 'No winner'}</strong>
+            <div className="winner-banner">
+              <span className="trophy" aria-hidden="true">🏆</span>
+              <span>Winner: <strong>{auction.highestBidder || 'No winner'}</strong></span>
               {auction.highestBidder && <> — final amount: <strong>${auction.highestBid}</strong></>}
-            </p>
+            </div>
           )}
           <form onSubmit={submitBid}>
+            <label htmlFor="bid-amount">Your bid</label>
             <input
               type="number"
               min={auction.highestBid === null ? auction.startingPrice : auction.highestBid + 1}
@@ -261,7 +298,10 @@ function App() {
               placeholder={`Bid at least $${auction.currentBid}`}
               disabled={!connected || role !== 'bidder' || auction.ended || timeLeft(auction.endsAt) <= 0}
             />
-            <button type="submit" disabled={!connected || role !== 'bidder' || auction.ended || timeLeft(auction.endsAt) <= 0}>Place bid</button>
+            <div className="quick-bids" aria-label="Quick bid amounts">
+              {[10, 50, 100].map((increment) => <button key={increment} type="button" onClick={() => setBidAmount(String(auction.currentBid + increment))} disabled={!connected || auction.ended || timeLeft(auction.endsAt) <= 0}>+{increment}</button>)}
+            </div>
+            <button className="primary-button" type="submit" disabled={!connected || role !== 'bidder' || auction.ended || timeLeft(auction.endsAt) <= 0 || isBidding}>{isBidding ? 'Submitting…' : 'Place bid'}</button>
           </form>
           {role === 'auctioneer' && <p className="notice">Auctioneers cannot place bids.</p>}
           {bidError && <p className="error">{bidError}</p>}
@@ -279,7 +319,6 @@ function App() {
           </div>
         </section>
       )}
-      <button onClick={logout}>Log out</button>
     </main>
   )
 }
