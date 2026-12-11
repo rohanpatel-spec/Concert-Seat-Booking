@@ -15,6 +15,7 @@ const io = new Server(httpServer, {
   cors: { origin: 'http://localhost:5173' },
 })
 const users = new Map()
+const AUCTION_DURATION_MS = 2 * 60 * 1000
 const auction = {
   title: 'Vintage Camera',
   startingPrice: 100,
@@ -22,6 +23,9 @@ const auction = {
   highestBidder: null,
   bidSequence: 0,
   lastBid: null,
+  endsAt: Date.now() + AUCTION_DURATION_MS,
+  ended: false,
+  history: [],
 }
 
 app.use(cors({ origin: 'http://localhost:5173' }))
@@ -38,6 +42,16 @@ function validateCredentials(username, password) {
     return 'Password must be at least 6 characters'
   }
   return null
+}
+
+function getAuctionState() {
+  return { ...auction, serverNow: Date.now(), history: [...auction.history] }
+}
+
+function endAuction() {
+  if (auction.ended) return
+  auction.ended = true
+  io.emit('auctionState', getAuctionState())
 }
 
 app.post('/signup', async (req, res) => {
@@ -81,29 +95,44 @@ io.use((socket, next) => {
 
 io.on('connection', (socket) => {
   console.log(`Client connected: ${socket.data.username} (${socket.id})`)
-  socket.emit('auctionState', auction)
+  socket.emit('auctionState', getAuctionState())
 
   socket.on('bid', (payload, acknowledge) => {
     const amount = payload?.amount
+    if (Date.now() >= auction.endsAt || auction.ended) {
+      endAuction()
+      acknowledge?.({ ok: false, error: 'The auction has ended' })
+      return
+    }
     if (!Number.isInteger(amount) || amount <= auction.highestBid) {
       acknowledge?.({ ok: false, error: `Bid must be a whole number higher than ${auction.highestBid}` })
       return
     }
 
+    const time = Date.now()
     auction.highestBid = amount
     auction.highestBidder = socket.data.username
     auction.bidSequence += 1
     auction.lastBid = {
       sequence: auction.bidSequence,
-      timestamp: Date.now(),
+      timestamp: time,
     }
+    auction.history.push({
+      sequence: auction.bidSequence,
+      username: socket.data.username,
+      amount,
+      time,
+    })
 
-    io.emit('auctionState', auction)
-    acknowledge?.({ ok: true, state: auction })
+    const state = getAuctionState()
+    io.emit('auctionState', state)
+    acknowledge?.({ ok: true, state })
   })
 
   socket.on('disconnect', () => console.log(`Client disconnected: ${socket.id}`))
 })
+
+setTimeout(endAuction, AUCTION_DURATION_MS)
 
 const PORT = 3001
 httpServer.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`))

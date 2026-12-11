@@ -15,6 +15,8 @@ function App() {
   const [bidError, setBidError] = useState('')
   const [bidAmount, setBidAmount] = useState('')
   const [auction, setAuction] = useState(null)
+  const [clockOffset, setClockOffset] = useState(0)
+  const [remainingMs, setRemainingMs] = useState(0)
   const [connected, setConnected] = useState(socket.connected)
 
   useEffect(() => {
@@ -24,7 +26,10 @@ function App() {
       setConnected(false)
       setError(connectError.message)
     }
-    const onAuctionState = (nextAuction) => setAuction(nextAuction)
+    const onAuctionState = (nextAuction) => {
+      setClockOffset(nextAuction.serverNow - Date.now())
+      setAuction(nextAuction)
+    }
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
@@ -44,6 +49,16 @@ function App() {
       socket.off('auctionState', onAuctionState)
     }
   }, [username])
+
+  useEffect(() => {
+    if (!auction) return undefined
+    const updateRemaining = () => {
+      setRemainingMs(Math.max(0, auction.endsAt - (Date.now() + clockOffset)))
+    }
+    updateRemaining()
+    const interval = window.setInterval(updateRemaining, 100)
+    return () => window.clearInterval(interval)
+  }, [auction, clockOffset])
 
   async function submit(event) {
     event.preventDefault()
@@ -73,6 +88,7 @@ function App() {
     setUsername('')
     setConnected(false)
     setAuction(null)
+    setRemainingMs(0)
     setBidAmount('')
     setBidError('')
   }
@@ -84,6 +100,22 @@ function App() {
     socket.emit('bid', { amount }, (response) => {
       if (!response?.ok) setBidError(response?.error || 'Bid was rejected')
       else setBidAmount('')
+    })
+  }
+
+  function formatCountdown(milliseconds) {
+    const totalSeconds = Math.ceil(milliseconds / 1000)
+    const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0')
+    const seconds = (totalSeconds % 60).toString().padStart(2, '0')
+    return `${minutes}:${seconds}`
+  }
+
+  function formatBidTime(timestamp) {
+    return new Date(timestamp).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3,
     })
   }
 
@@ -116,8 +148,17 @@ function App() {
       {auction && (
         <section className="auction-card">
           <h2>{auction.title}</h2>
+          <p className={auction.ended ? 'ended' : 'countdown'}>
+            {auction.ended ? 'Auction ended' : `Time left: ${formatCountdown(remainingMs)}`}
+          </p>
           <p>Highest bid: <strong>${auction.highestBid}</strong></p>
           <p>Highest bidder: <strong>{auction.highestBidder || 'No bids yet'}</strong></p>
+          {auction.ended && (
+            <p className="winner">
+              Winner: <strong>{auction.highestBidder || 'No winner'}</strong>
+              {auction.highestBidder && <> — final amount: <strong>${auction.highestBid}</strong></>}
+            </p>
+          )}
           <form onSubmit={submitBid}>
             <input
               type="number"
@@ -126,11 +167,23 @@ function App() {
               value={bidAmount}
               onChange={(event) => setBidAmount(event.target.value)}
               placeholder={`Bid more than $${auction.highestBid}`}
-              disabled={!connected}
+              disabled={!connected || auction.ended || remainingMs <= 0}
             />
-            <button type="submit" disabled={!connected}>Place bid</button>
+            <button type="submit" disabled={!connected || auction.ended || remainingMs <= 0}>Place bid</button>
           </form>
           {bidError && <p className="error">{bidError}</p>}
+          <div className="history">
+            <h3>Bid history</h3>
+            {auction.history.length === 0 ? <p>No bids yet</p> : (
+              <ul>
+                {[...auction.history].reverse().map((bid) => (
+                  <li key={bid.sequence}>
+                    #{bid.sequence} <strong>{bid.username}</strong> bid ${bid.amount} <small>{formatBidTime(bid.time)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
       )}
       <button onClick={logout}>Log out</button>
