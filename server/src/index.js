@@ -134,5 +134,5 @@ io.on('connection', (socket) => {
 
 setTimeout(endAuction, AUCTION_DURATION_MS)
 
-const PORT = 3001
+const PORT = Number(process.env.PORT) || 3001
 httpServer.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`))

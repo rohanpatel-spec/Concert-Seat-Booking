@@ -13,6 +13,7 @@
     "dotenv": "latest",
     "express": "latest",
     "jsonwebtoken": "latest",
-    "socket.io": "latest"
+    "socket.io": "latest",
+    "socket.io-client": "latest"
   }
 }
