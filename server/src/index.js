@@ -1,19 +1,78 @@
+import 'dotenv/config'
+import bcrypt from 'bcryptjs'
 import cors from 'cors'
 import express from 'express'
 import { createServer } from 'node:http'
+import jwt from 'jsonwebtoken'
 import { Server } from 'socket.io'
+
+const JWT_SECRET = process.env.JWT_SECRET
+if (!JWT_SECRET) throw new Error('JWT_SECRET is required in server/.env')
 
 const app = express()
 const httpServer = createServer(app)
 const io = new Server(httpServer, {
   cors: { origin: 'http://localhost:5173' },
 })
+const users = new Map()
 
 app.use(cors({ origin: 'http://localhost:5173' }))
+app.use(express.json())
 app.get('/health', (_req, res) => res.json({ ok: true }))
 
+function createToken(username) {
+  return jwt.sign({ username }, JWT_SECRET, { expiresIn: '2h' })
+}
+
+function validateCredentials(username, password) {
+  if (typeof username !== 'string' || !username.trim()) return 'Username is required'
+  if (typeof password !== 'string' || password.length < 6) {
+    return 'Password must be at least 6 characters'
+  }
+  return null
+}
+
+app.post('/signup', async (req, res) => {
+  const username = typeof req.body.username === 'string' ? req.body.username.trim() : ''
+  const { password } = req.body
+  const validationError = validateCredentials(username, password)
+  if (validationError) return res.status(400).json({ error: validationError })
+  if (users.has(username.toLowerCase())) {
+    return res.status(409).json({ error: 'Username is already taken' })
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10)
+  users.set(username.toLowerCase(), { username, passwordHash })
+  return res.status(201).json({ token: createToken(username), username })
+})
+
+app.post('/login', async (req, res) => {
+  const username = typeof req.body.username === 'string' ? req.body.username.trim() : ''
+  const { password } = req.body
+  const validationError = validateCredentials(username, password)
+  if (validationError) return res.status(400).json({ error: validationError })
+
+  const user = users.get(username.toLowerCase())
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    return res.status(401).json({ error: 'Invalid username or password' })
+  }
+  return res.json({ token: createToken(user.username), username: user.username })
+})
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token
+  if (!token) return next(new Error('Authentication required'))
+  try {
+    const { username } = jwt.verify(token, JWT_SECRET)
+    socket.data.username = username
+    return next()
+  } catch {
+    return next(new Error('Invalid or expired token'))
+  }
+})
+
 io.on('connection', (socket) => {
-  console.log(`Client connected: ${socket.id}`)
+  console.log(`Client connected: ${socket.data.username} (${socket.id})`)
   socket.on('disconnect', () => console.log(`Client disconnected: ${socket.id}`))
 })
 

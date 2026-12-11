@@ -4,31 +4,97 @@ import { io } from 'socket.io-client'
 import './style.css'
 
 const socket = io('http://localhost:3001', { autoConnect: false })
+const API_URL = 'http://localhost:3001'
 
 function App() {
+  const [mode, setMode] = useState('login')
+  const [username, setUsername] = useState(() => sessionStorage.getItem('username') || '')
+  const [formUsername, setFormUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
   const [connected, setConnected] = useState(socket.connected)
 
   useEffect(() => {
     const onConnect = () => setConnected(true)
     const onDisconnect = () => setConnected(false)
+    const onConnectError = (connectError) => {
+      setConnected(false)
+      setError(connectError.message)
+    }
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
-    socket.connect()
+    socket.on('connect_error', onConnectError)
+
+    const token = sessionStorage.getItem('token')
+    if (token && username) {
+      socket.auth = { token }
+      socket.connect()
+    }
 
     return () => {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
-      socket.disconnect()
+      socket.off('connect_error', onConnectError)
     }
-  }, [])
+  }, [username])
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    try {
+      const response = await fetch(`${API_URL}/${mode === 'signup' ? 'signup' : 'login'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: formUsername, password }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Authentication failed')
+
+      sessionStorage.setItem('token', data.token)
+      sessionStorage.setItem('username', data.username)
+      setUsername(data.username)
+      setFormUsername('')
+      setPassword('')
+    } catch (submitError) {
+      setError(submitError.message)
+    }
+  }
+
+  function logout() {
+    socket.disconnect()
+    sessionStorage.clear()
+    setUsername('')
+    setConnected(false)
+  }
+
+  if (!username) {
+    return (
+      <main>
+        <h1>Live Auction</h1>
+        <h2>{mode === 'signup' ? 'Create account' : 'Log in'}</h2>
+        <form onSubmit={submit}>
+          <input value={formUsername} onChange={(event) => setFormUsername(event.target.value)} placeholder="Username" autoComplete="username" />
+          <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" placeholder="Password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+          <button type="submit">{mode === 'signup' ? 'Sign up' : 'Log in'}</button>
+        </form>
+        {error && <p className="error">{error}</p>}
+        <button className="link-button" onClick={() => { setMode(mode === 'signup' ? 'login' : 'signup'); setError('') }}>
+          {mode === 'signup' ? 'Already have an account? Log in' : 'Need an account? Sign up'}
+        </button>
+      </main>
+    )
+  }
 
   return (
     <main>
       <h1>Live Auction</h1>
+      <p>Signed in as <strong>{username}</strong></p>
       <p className={connected ? 'connected' : 'disconnected'}>
         {connected ? 'Connected' : 'Disconnected'}
       </p>
+      {error && <p className="error">{error}</p>}
+      <button onClick={logout}>Log out</button>
     </main>
   )
 }

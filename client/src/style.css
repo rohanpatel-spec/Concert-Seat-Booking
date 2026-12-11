@@ -2,6 +2,11 @@
 body { margin: 0; }
 main { max-width: 720px; margin: 15vh auto; padding: 3rem; text-align: center; background: white; border-radius: 16px; box-shadow: 0 12px 30px #17203318; }
 h1 { margin-top: 0; }
+form { display: grid; gap: 0.75rem; max-width: 280px; margin: 1.5rem auto 1rem; }
+input, button { box-sizing: border-box; padding: 0.7rem 0.8rem; border: 1px solid #ccd2df; border-radius: 8px; font: inherit; }
+button { cursor: pointer; background: #172033; color: white; border: 0; }
+.link-button { margin-top: 0.75rem; background: transparent; color: #315fc4; }
+.error { color: #c0392b; }
 .connected, .disconnected { font-weight: 700; }
 .connected { color: #18864b; }
 .disconnected { color: #c0392b; }
