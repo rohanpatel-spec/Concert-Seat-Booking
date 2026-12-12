@@ -1,4 +1,7 @@
 import 'dotenv/config';
-import { Pool } from 'pg';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SqliteDb } from './sqlite-db.js';
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const filename = process.env.DATABASE_FILE ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../concert-booking.sqlite');
+export const db = new SqliteDb(filename);

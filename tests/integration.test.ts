@@ -1,17 +1,13 @@
 import 'dotenv/config';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
 import { buildApp } from '../src/app.js';
 import { MockPaymentProvider, type PaymentProvider } from '../src/payment-provider.js';
 import { startRecoveryWorker } from '../src/recovery-worker.js';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/concert_booking',
-  max: 80,
-});
+import { db as pool } from '../src/db.js';
 
 let eventId: string;
 let app: ReturnType<typeof buildApp>;
@@ -48,36 +44,21 @@ class CrashProvider implements PaymentProvider {
 }
 
 async function migrate() {
-  const client = await pool.connect();
-  try {
-    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-    const applied = new Set((await client.query<{ version: string }>('SELECT version FROM schema_migrations')).rows.map((row) => row.version));
-    const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
-    for (const file of (await readdir(directory)).filter((name) => name.endsWith('.sql')).sort()) {
-      if (applied.has(file)) continue;
-      await client.query('BEGIN');
-      await client.query(await readFile(path.join(directory, file), 'utf8'));
-      await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file]);
-      await client.query('COMMIT');
-    }
-  } finally {
-    client.release();
-  }
+  const schema = await readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/schema.sql'), 'utf8');
+  pool.database.exec(schema);
 }
 
 async function resetDatabase() {
   const client = await pool.connect();
   try {
-    await client.query('TRUNCATE payments, seats, holds, events RESTART IDENTITY CASCADE');
+    pool.database.exec('DELETE FROM payments; DELETE FROM seats; DELETE FROM holds; DELETE FROM events;');
     const event = await client.query<{ id: string }>(
-      `INSERT INTO events (name, starts_at) VALUES ('Integration Concert', now() + interval '1 day') RETURNING id`
+      `INSERT INTO events (id, name, starts_at) VALUES (?, 'Integration Concert', datetime('now', '+1 day')) RETURNING id`, [randomUUID()]
     );
     eventId = event.rows[0].id;
-    await client.query(
-      `INSERT INTO seats (event_id, seat_number, price)
-       SELECT $1, n, 10.00 FROM generate_series(1, 500) AS n`,
-      [eventId]
-    );
+    const insert = pool.database.prepare('INSERT INTO seats (id, event_id, section, seat_row, seat_number, price) VALUES (?, ?, ?, ?, ?, ?)');
+    const seed = pool.database.transaction(() => { for (let number = 1; number <= 500; number++) insert.run(randomUUID(), eventId, number <= 200 ? 'Orchestra' : number <= 350 ? 'Mezzanine' : 'Balcony', String.fromCharCode(65 + (Math.floor((number - 1) / 20) % 26)), number, 10); });
+    seed();
   } finally {
     client.release();
   }
@@ -85,8 +66,8 @@ async function resetDatabase() {
 
 async function seatIds(numbers: number[]) {
   const result = await pool.query<{ id: string }>(
-    'SELECT id FROM seats WHERE event_id = $1 AND seat_number = ANY($2::int[]) ORDER BY seat_number',
-    [eventId, numbers]
+    `SELECT id FROM seats WHERE event_id = ? AND seat_number IN (${numbers.map(() => '?').join(',')}) ORDER BY seat_number`,
+    [eventId, ...numbers]
   );
   return result.rows.map((row) => row.id);
 }
@@ -141,7 +122,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await app.close();
+  if (app) await app.close();
   await assertInvariants();
 });
 
@@ -149,7 +130,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe('real PostgreSQL booking concurrency', () => {
+describe('real SQLite booking concurrency', () => {
   it('allows exactly one of 500 concurrent holds on one seat', async () => {
     const [seat] = await seatIds([1]);
     const responses = await Promise.all(
@@ -180,10 +161,10 @@ describe('real PostgreSQL booking concurrency', () => {
     const first = await hold('expired-owner', [seat]);
     const firstHold = (first.json() as { id: string }).id;
     await pool.query(
-      `UPDATE holds SET expires_at = now() - interval '1 second' WHERE id = $1;
-       UPDATE seats SET hold_expires_at = now() - interval '1 second' WHERE hold_id = $1`,
+      `UPDATE holds SET expires_at = datetime('now', '-1 second') WHERE id = ?`,
       [firstHold]
     );
+    await pool.query(`UPDATE seats SET hold_expires_at = datetime('now', '-1 second') WHERE hold_id = ?`, [firstHold]);
     const second = await hold('new-owner', [seat]);
     expect(second.statusCode).toBe(201);
     const oldPayment = await pay('expired-owner', firstHold, 'expired-payment');
@@ -257,7 +238,7 @@ describe('real PostgreSQL booking concurrency', () => {
       const response = await pay(`crash-${testCase.name}`, holdId, `crash-${testCase.name}`);
       expect(response.statusCode).toBe(500);
 
-      await pool.query("UPDATE payments SET updated_at = now() - interval '20 seconds'");
+      await pool.query("UPDATE payments SET updated_at = datetime('now', '-20 seconds')");
       const worker = startRecoveryWorker(pool, inner, { intervalMs: 60000, staleAfterSeconds: 1 });
       await worker.runNow();
       worker.stop();

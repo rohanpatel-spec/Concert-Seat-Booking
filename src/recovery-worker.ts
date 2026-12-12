@@ -1,7 +1,7 @@
-import type { Pool, PoolClient } from 'pg';
+import type { SqliteDb } from './sqlite-db.js';
 import type { PaymentProvider } from './payment-provider.js';
 
-type RecoveryDb = Pick<Pool, 'connect'>;
+type RecoveryDb = Pick<SqliteDb, 'connect'>;
 
 export type RecoveryWorkerOptions = {
   intervalMs?: number;

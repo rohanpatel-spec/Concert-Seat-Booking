@@ -1,6 +1,6 @@
-import type { Pool, PoolClient } from 'pg';
+import type { SqliteDb, SqliteClient } from './sqlite-db.js';
 
-type WorkerDb = Pick<Pool, 'connect'>;
+type WorkerDb = Pick<SqliteDb, 'connect'>;
 
 export type ExpirationWorkerOptions = {
   intervalMs?: number;
@@ -26,7 +26,7 @@ export function startExpirationWorker(db: WorkerDb, options: ExpirationWorkerOpt
   const expireBatch = async () => {
     if (stopped || running) return;
     running = true;
-    let client: PoolClient | undefined;
+    let client: SqliteClient | undefined;
     try {
       client = await db.connect();
       await client.query('BEGIN');

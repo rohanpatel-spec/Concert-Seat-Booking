@@ -1,10 +1,11 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
-import { pool } from './db.js';
+import { randomUUID } from 'node:crypto';
+import type { QueryResult, QueryResultRow, SqliteDb, SqliteClient } from './sqlite-db.js';
+import { db as defaultDb } from './db.js';
 import { MockPaymentProvider, type PaymentProvider } from './payment-provider.js';
 
-type Db = Pick<Pool, 'connect'>;
+type Db = Pick<SqliteDb, 'connect'>;
 type HoldStatus = 'active' | 'paying' | 'confirmed' | 'expired' | 'failed';
 
 type AppOptions = {
@@ -27,7 +28,7 @@ function queryRows<T extends QueryResultRow>(result: QueryResult<T>): T[] {
 }
 
 export function buildApp(options: AppOptions = {}) {
-  const db = options.db ?? pool;
+  const db = options.db ?? defaultDb;
   const holdDurationSeconds = options.holdDurationSeconds ?? Number(process.env.HOLD_DURATION_SECONDS ?? 300);
   const paymentProvider = options.paymentProvider ?? new MockPaymentProvider();
   const paymentHooks = options.paymentHooks ?? {};
@@ -148,7 +149,7 @@ export function buildApp(options: AppOptions = {}) {
       return reply.code(400).send({ error: 'seatIds must contain 1 to 6 unique UUIDs' });
     }
 
-    const client: PoolClient = await db.connect();
+    const client: SqliteClient = await db.connect();
     try {
       await client.query('BEGIN');
 
@@ -199,10 +200,10 @@ export function buildApp(options: AppOptions = {}) {
       }
 
       const hold = await client.query<{ id: string; expires_at: string; server_time: string }>(
-        `INSERT INTO holds (user_id, event_id, status, expires_at)
-         VALUES ($1, $2, 'active', now() + ($3::int * interval '1 second'))
+          `INSERT INTO holds (id, user_id, event_id, status, expires_at)
+         VALUES ($1, $2, $3, 'active', now() + ($4::int * interval '1 second'))
          RETURNING id, expires_at, now() AS server_time`,
-        [user, eventId, holdDurationSeconds]
+        [randomUUID(), user, eventId, holdDurationSeconds]
       );
       const holdId = hold.rows[0].id;
 
@@ -349,10 +350,10 @@ export function buildApp(options: AppOptions = {}) {
           [holdId]
         );
         const inserted = await client.query<{ id: string; hold_id: string; amount: string; status: string }>(
-          `INSERT INTO payments (hold_id, idempotency_key, status, amount)
-           VALUES ($1, $2, 'authorization_pending', $3)
+          `INSERT INTO payments (id, hold_id, idempotency_key, status, amount)
+           VALUES ($1, $2, $3, 'authorization_pending', $4)
            RETURNING id, hold_id, amount::text, status`,
-          [holdId, idempotencyKey, amount.rows[0].amount]
+          [randomUUID(), holdId, idempotencyKey, amount.rows[0].amount]
         );
         payment = inserted.rows[0];
 
