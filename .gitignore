@@ -1,5 +1,6 @@
 **/node_modules/
-.env
-**/.env
+dist/
 client/dist/
+.env
 server/users.json
+coverage/

@@ -1,67 +1,93 @@
-# Live Auction Bidding Platform
+# Concert Seat Booking
 
-## Features
+Concert seat booking service built with Node.js, TypeScript, Fastify, PostgreSQL (`pg`), Vitest, React, and Vite.
 
-- Signup and login with bcrypt password hashing, persisted in `server/users.json`.
-- Signup roles: `auctioneer` or `bidder`; the saved role is included in JWTs and displayed after login.
-- JWT authentication with tokens that expire after two hours.
-- Authenticated Socket.IO connections.
-- In-memory multiple auctions created by auctioneers with a server-controlled countdown per auction.
-- Whole-number bids from bidders, live highest-bid updates, winner display, and per-auction bid history.
-- A simultaneous-bid test in `server/test-bids.js` that creates an auction first.
+## Run it
 
-## Tech stack
-
-React with Vite, JavaScript, Node.js, Express, Socket.IO, bcryptjs, and jsonwebtoken.
-
-## Setup
-
-Install dependencies:
-
-```bash
-cd server
+```sh
+cp .env.example .env
 npm install
-cd ../client
-npm install
-```
-
-Create `server/.env`:
-
-```env
-JWT_SECRET=replace-with-a-long-random-secret
-```
-
-Start the server:
-
-```bash
-cd server
+docker compose up -d postgres
+npm run db:migrate
+npm run db:seed
 npm run dev
 ```
 
-Start the client in another terminal:
+In another terminal:
 
-```bash
+```sh
 cd client
+npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+The UI uses `VITE_API_URL` (default `http://localhost:3000`) and selects the first event unless `VITE_EVENT_ID` is set. `X-User-Id` is the authentication stand-in.
 
-To run the simultaneous-bid test while the server is running:
+## Test
 
-```bash
-cd server
-node test-bids.js
+```sh
+npm test
+npm run build
+cd client && npm run build && npx tsc --noEmit
 ```
 
-The test creates two unique users, reads the current auction state, submits the same higher bid from both sockets without awaiting either request, and prints both acknowledgements. It prints `PASS` only when exactly one bid is accepted.
+The real-Postgres suite is separate:
 
-## Auctions and simultaneous bids
+```sh
+npm run test:integration
+```
 
-Auctioneers create auctions with a title, whole-number starting price, and whole-number duration in minutes. Each auction starts immediately and has its own timer, history, winner, bid sequence, and Socket.IO room. Clients receive list updates globally and join one auction room for detailed state; switching auctions leaves the previous room.
+It requires PostgreSQL at `DATABASE_URL` (default `postgres://postgres:postgres@localhost:5432/concert_booking`). The suite resets data between cases and covers concurrent holds, overlapping multi-seat requests, expiry, idempotent payment, decline/timeout, and crash recovery. In this workspace it is currently blocked when PostgreSQL is unavailable; the unit suite and TypeScript builds pass.
 
-Each bid is handled on the server. The server checks that the bidder has selected an open auction and that the amount is a whole number at least the starting price for the first bid, or higher than the current bid afterward. It then updates the bid and broadcasts the new state to that auction room and the updated list to everyone. The bid handler has no `await` between checking and updating, so Node processes competing handlers sequentially; the first valid bid processed wins and the other receives an error acknowledgement.
+## API examples
 
-## Limitations and future improvements
+```sh
+curl -H "X-User-Id: demo-user" http://localhost:3000/events
+curl -H "X-User-Id: demo-user" http://localhost:3000/events/EVENT_ID/seats
+curl -H "X-User-Id: demo-user" http://localhost:3000/holds/current
 
-Users persist in the local `server/users.json` file, but auctions, bids, and histories reset whenever the server restarts. Passwords are stored only as bcrypt hashes; the file is ignored by Git. Existing saved users without a role are treated as bidders. Roles currently control auction creation and bidding, but there are no admin controls. There is no database or cross-process shared auction state. Future improvements could add durable auction data, auction management, reconnect handling, production scaling, and stronger deployment configuration.
+curl -X POST http://localhost:3000/holds \
+  -H "X-User-Id: demo-user" -H "Content-Type: application/json" \
+  -d '{"eventId":"EVENT_ID","seatIds":["SEAT_ID"]}'
+
+curl -X POST http://localhost:3000/holds/HOLD_ID/pay \
+  -H "X-User-Id: demo-user" -H "Idempotency-Key: demo-payment-1"
+
+curl -X DELETE -H "X-User-Id: demo-user" http://localhost:3000/holds/HOLD_ID
+```
+
+## State flow
+
+```text
+available -> held -> paying -> sold
+     ^         |       |       |
+     |         v       v       v
+     +------ expired  failed  failed
+```
+
+Payment authorization and capture happen outside database transactions. Database row locks, conditional state claims, provider idempotency keys, and recovery workers prevent two owners or an unpaid confirmed seat. Expired holds are treated as available by the API even if the cleanup worker has not run.
+
+The service uses a mock in-memory payment provider. It supports success, decline, timeout, and slow behavior through `MOCK_PAYMENT_BEHAVIOR` or an idempotency-key prefix such as `decline:demo`. Recovery state is durable in PostgreSQL; the mock provider itself is not a production payment gateway.
+
+## UI behavior
+
+The UI has a curved-stage venue map, section/row labels, distinct seat shapes and icons, a legend, a desktop summary panel, and a fixed mobile summary bar. It refreshes seats and the current hold every two seconds, restores a hold after refresh, reuses its payment idempotency key, and only shows confirmation after the server reports capture success.
+
+## Trade-offs and gaps
+
+- The login identity is deliberately only an `X-User-Id` header; real authentication and authorization are not built.
+- The mock provider is process-local and is not a substitute for a durable external payment provider.
+- The integration tests require a running PostgreSQL instance; Docker is not bundled into the test runner.
+- The event catalog is minimal; the UI chooses the first event or a configured event ID.
+- Browser-level viewport automation was not available in this workspace, so 360px, 768px, and 1440px are covered by responsive CSS but not claimed as automated browser test results.
+
+## 50,000 seats / 500,000 users in 10 minutes — design proposals
+
+- Waiting room with admission control and per-user rate limits before users reach the seat map.
+- Cached, versioned seat-map reads with targeted invalidation instead of broadcasting all seat rows.
+- Stateless API instances with PostgreSQL holds as the source of truth and short, indexed transactions.
+- Contention-aware seat grouping, ordered locks, partitioning or sharding by event, and capacity testing at peak concurrency.
+- Durable payment webhooks, provider reconciliation, idempotency storage, and an observable recovery queue.
+- Abuse protection: bot detection, quotas, IP/device controls, audit logs, metrics, traces, and alerts.
+
+The scale items above are proposals, not implemented features.
