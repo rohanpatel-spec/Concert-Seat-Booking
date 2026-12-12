@@ -15,4 +15,15 @@ describe('app scaffold', () => {
     expect(response.statusCode).toBe(401);
     await app.close();
   });
+
+  it('allows browser CORS preflight without a user header', async () => {
+    const app = buildApp();
+    const response = await app.inject({
+      method: 'OPTIONS',
+      url: '/events/example/seats',
+      headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'GET' },
+    });
+    expect(response.statusCode).not.toBe(401);
+    await app.close();
+  });
 });

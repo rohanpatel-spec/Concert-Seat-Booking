@@ -40,6 +40,8 @@ export function buildApp(options: AppOptions = {}) {
   app.register(cors, { origin: true });
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/health')) return;
+    // Browsers send CORS preflight requests without application headers.
+    if (request.method === 'OPTIONS') return;
     if (!request.headers['x-user-id']) return reply.code(401).send({ error: 'X-User-Id header is required' });
   });
 
