@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import cors from '@fastify/cors';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { pool } from './db.js';
 import { MockPaymentProvider, type PaymentProvider } from './payment-provider.js';
@@ -35,6 +36,7 @@ export function buildApp(options: AppOptions = {}) {
   }
 
   const app = Fastify({ logger: true });
+  app.register(cors, { origin: true });
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/health')) return;
     if (!request.headers['x-user-id']) return reply.code(401).send({ error: 'X-User-Id header is required' });
